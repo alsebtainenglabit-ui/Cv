@@ -1252,42 +1252,33 @@
                 this.canvas = document.getElementById(canvasId);
                 if (!this.canvas) return;
                 this.ctx = this.canvas.getContext('2d');
-                this.theme = theme;
-                this.isDark = theme === 'dark';
+                this.theme = theme; // 'dark' (navy bg) or 'light' (white/slate bg)
                 this.densityFactor = options.densityFactor || 1;
                 this.traces = [];
                 this.pulses = [];
                 this.nodes = [];
                 this.waves = [];
-                this.sparks = [];
-                this.mouse = { x: null, y: null, radius: 180 };
+                this.mouse = { x: null, y: null, radius: 170 };
                 this.dpr = Math.min(window.devicePixelRatio || 1, 2);
                 this.width = 0;
                 this.height = 0;
-                this.visible = true;
-                this.running = false;
-                this.reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-                // Palette (RGB triplets) tuned separately for navy and light surfaces
-                this.pal = this.isDark
-                    ? { gold: '232, 190, 72', goldHot: '255, 226, 120', blue: '125, 200, 255', blueHot: '186, 230, 253', trace: 0.30, traceAlt: 0.20, node: 0.55, fill: 0.10, wave: 0.22, link: 0.20 }
-                    : { gold: '190, 145, 30', goldHot: '197, 155, 39', blue: '19, 49, 92', blueHot: '29, 70, 126', trace: 0.22, traceAlt: 0.13, node: 0.38, fill: 0.06, wave: 0.14, link: 0.12 };
 
                 this.resize();
                 this.initSystem();
                 this.bindEvents();
-                this.start();
+                this.animate();
             }
 
-            rgba(rgb, a) { return `rgba(${rgb}, ${a})`; }
-
             resize() {
-                const isFixed = this.canvas.id === 'geo-canvas-light';
-                const rect = this.canvas.parentElement ? this.canvas.parentElement.getBoundingClientRect() : null;
-                this.width = isFixed || !rect ? window.innerWidth : rect.width;
-                this.height = isFixed || !rect ? window.innerHeight : rect.height;
-                this.canvas.width = Math.round(this.width * this.dpr);
-                this.canvas.height = Math.round(this.height * this.dpr);
+                const rect = this.canvas.parentElement
+                    ? this.canvas.parentElement.getBoundingClientRect()
+                    : { width: window.innerWidth, height: window.innerHeight };
+
+                this.width = this.canvas.id === 'geo-canvas-light' ? window.innerWidth : rect.width;
+                this.height = this.canvas.id === 'geo-canvas-light' ? window.innerHeight : rect.height;
+
+                this.canvas.width = this.width * this.dpr;
+                this.canvas.height = this.height * this.dpr;
                 this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
             }
 
@@ -1296,503 +1287,406 @@
                 this.pulses = [];
                 this.nodes = [];
                 this.waves = [];
-                this.sparks = [];
 
                 const area = this.width * this.height;
                 const isMobile = this.width < 640;
-                const step = isMobile ? 34 : 46;
 
-                // 1. PCB / power-grid traces routed on a grid with 45°/90° turns
-                const traceCount = Math.max(7, Math.min(Math.floor((area / 60000) * this.densityFactor), 22));
+                // 1. Generate Orthogonal & 45-degree PCB / Power Grid Traces
+                const traceCount = Math.max(8, Math.min(Math.floor((area / 55000) * this.densityFactor), 24));
+                const gridStep = isMobile ? 36 : 48;
+
                 for (let i = 0; i < traceCount; i++) {
-                    let cx = Math.round((Math.random() * this.width) / step) * step;
-                    let cy = Math.round((Math.random() * this.height) / step) * step;
-                    const points = [{ x: cx, y: cy }];
-                    let dir = Math.floor(Math.random() * 4) * 2; // start orthogonal
+                    const points = [];
+                    let cx = Math.floor((Math.random() * this.width) / gridStep) * gridStep;
+                    let cy = Math.floor((Math.random() * this.height) / gridStep) * gridStep;
+                    points.push({ x: cx, y: cy });
+
                     const segments = 3 + Math.floor(Math.random() * 4);
+                    let dir = Math.floor(Math.random() * 8); // 8 compass directions (0, 45, 90...)
 
                     for (let s = 0; s < segments; s++) {
-                        const diagonal = dir % 2 === 1;
-                        const len = (diagonal ? 1 + Math.floor(Math.random() * 2) : 2 + Math.floor(Math.random() * 4)) * step;
-                        const ang = (dir * Math.PI) / 4;
-                        cx += Math.round(Math.cos(ang) * len);
-                        cy += Math.round(Math.sin(ang) * len);
+                        const len = (2 + Math.floor(Math.random() * 4)) * gridStep;
+                        const angle = (dir * Math.PI) / 4;
+                        cx += Math.round(Math.cos(angle) * len);
+                        cy += Math.round(Math.sin(angle) * len);
                         points.push({ x: cx, y: cy });
+                        // Turn by 45° or 90° like real PCB routing
                         dir = (dir + (Math.random() < 0.5 ? 1 : -1) + 8) % 8;
                     }
 
-                    const segLengths = [];
+                    // Calculate cumulative segment lengths for smooth electron pulse travel
                     let totalLen = 0;
+                    const segLengths = [];
                     for (let p = 0; p < points.length - 1; p++) {
                         const d = Math.hypot(points[p + 1].x - points[p].x, points[p + 1].y - points[p].y);
                         segLengths.push(d);
                         totalLen += d;
                     }
-                    if (totalLen < 60) continue;
 
-                    const isGold = Math.random() < 0.65;
-                    const idx = this.traces.push({ points, segLengths, totalLen, isGold, energy: 0 }) - 1;
-                    const count = isMobile ? 1 : (Math.random() < 0.45 ? 2 : 1);
-                    for (let k = 0; k < count; k++) {
-                        this.pulses.push({
-                            traceIndex: idx,
-                            progress: Math.random() * totalLen,
-                            speed: 1.1 + Math.random() * 1.4,
-                            tail: 40 + Math.random() * 40,
-                            isGold
-                        });
+                    if (totalLen > 40) {
+                        const isGold = Math.random() < 0.65;
+                        this.traces.push({ points, segLengths, totalLen, isGold });
+
+                        // Spawn 1-2 electric current pulses per trace
+                        const pulsePerTrace = isMobile ? 1 : (Math.random() < 0.5 ? 2 : 1);
+                        for (let k = 0; k < pulsePerTrace; k++) {
+                            this.pulses.push({
+                                traceIndex: this.traces.length - 1,
+                                progress: Math.random() * totalLen,
+                                speed: 0.85 + Math.random() * 1.15,
+                                tailLength: 28 + Math.random() * 32,
+                                isGold: isGold
+                            });
+                        }
                     }
                 }
 
-                // 2. Floating electrical symbols
-                const nodeCount = Math.max(9, Math.min(Math.floor((area / 50000) * this.densityFactor), 26));
-                const symbols = ['bolt', 'acSource', 'lamp', 'resistor', 'capacitor', 'ground', 'transformer', 'terminal'];
+                // 2. Generate Floating Electrical Component Nodes (Power Terminals, Sine Symbols, Bolts, Logic Gates)
+                const nodeCount = Math.max(10, Math.min(Math.floor((area / 45000) * this.densityFactor), 28));
+                const symbols = ['terminal', 'bolt', 'acWave', 'capacitor', 'ground'];
+
                 for (let i = 0; i < nodeCount; i++) {
                     this.nodes.push({
                         x: Math.random() * this.width,
                         y: Math.random() * this.height,
-                        vx: (Math.random() - 0.5) * 0.3,
-                        vy: (Math.random() - 0.5) * 0.3,
-                        size: (isMobile ? 13 : 16) + Math.random() * 10,
-                        angle: (Math.floor(Math.random() * 4) * Math.PI) / 2,
-                        spin: (Math.random() - 0.5) * 0.002,
+                        vx: (Math.random() - 0.5) * 0.35,
+                        vy: (Math.random() - 0.5) * 0.35,
+                        size: 11 + Math.random() * 9,
                         symbol: symbols[i % symbols.length],
                         isGold: Math.random() < 0.6,
                         phase: Math.random() * Math.PI * 2
                     });
                 }
 
-                // 3. Three-phase AC waveform band (120° apart)
-                const phases = this.isDark ? 3 : 2;
-                const baseY = this.height * (this.isDark ? 0.72 : 0.5);
-                for (let w = 0; w < phases; w++) {
+                // 3. Subtle AC Sinusoidal Power Waves across background
+                const waveCount = this.theme === 'dark' ? 3 : 2;
+                for (let w = 0; w < waveCount; w++) {
                     this.waves.push({
-                        baseY,
-                        amplitude: isMobile ? 18 : 28,
-                        frequency: (Math.PI * 2) / (isMobile ? 260 : 420),
-                        speed: 0.022,
-                        offset: (w * Math.PI * 2) / 3,
-                        rgb: w === 0 ? this.pal.gold : (w === 1 ? this.pal.blue : this.pal.goldHot)
+                        yRatio: 0.22 + w * 0.28,
+                        amplitude: (isMobile ? 14 : 22) + w * 6,
+                        frequency: 0.0045 + w * 0.0015,
+                        speed: 0.018 + w * 0.007,
+                        phase: w * 2.1,
+                        isGold: w % 2 === 0
                     });
                 }
             }
 
             bindEvents() {
-                let resizeTimer;
                 window.addEventListener('resize', () => {
-                    clearTimeout(resizeTimer);
-                    resizeTimer = setTimeout(() => {
-                        this.resize();
-                        this.initSystem();
-                        if (this.reducedMotion) this.renderFrame(0);
-                    }, 150);
+                    this.resize();
+                    this.initSystem();
                 });
 
                 const updatePointer = (clientX, clientY) => {
-                    const r = this.canvas.getBoundingClientRect();
-                    if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
-                        this.mouse.x = clientX - r.left;
-                        this.mouse.y = clientY - r.top;
+                    const rect = this.canvas.getBoundingClientRect();
+                    if (
+                        clientX >= rect.left &&
+                        clientX <= rect.right &&
+                        clientY >= rect.top &&
+                        clientY <= rect.bottom
+                    ) {
+                        this.mouse.x = clientX - rect.left;
+                        this.mouse.y = clientY - rect.top;
                     } else {
                         this.mouse.x = null;
                         this.mouse.y = null;
                     }
                 };
+
                 window.addEventListener('mousemove', (e) => updatePointer(e.clientX, e.clientY), { passive: true });
                 window.addEventListener('touchmove', (e) => {
-                    if (e.touches && e.touches.length) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+                    if (e.touches && e.touches.length > 0) {
+                        updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+                    }
                 }, { passive: true });
-                document.addEventListener('mouseleave', () => { this.mouse.x = null; this.mouse.y = null; });
-
-                // Pause when off-screen or tab hidden (saves battery on phones)
-                if ('IntersectionObserver' in window && this.canvas.id !== 'geo-canvas-light') {
-                    new IntersectionObserver((entries) => {
-                        this.visible = entries[0].isIntersecting;
-                        if (this.visible) this.start();
-                    }).observe(this.canvas);
-                }
-                document.addEventListener('visibilitychange', () => {
-                    if (!document.hidden) this.start();
+                window.addEventListener('mouseleave', () => {
+                    this.mouse.x = null;
+                    this.mouse.y = null;
                 });
             }
 
-            start() {
-                if (this.reducedMotion) { this.renderFrame(0); return; }
-                if (this.running) return;
-                this.running = true;
-                const loop = (t) => {
-                    if (!this.visible || document.hidden) { this.running = false; return; }
-                    this.renderFrame(t);
-                    requestAnimationFrame(loop);
-                };
-                requestAnimationFrame(loop);
-            }
-
-            pointAt(trace, dist) {
+            getPointAtDistance(trace, dist) {
                 let d = Math.max(0, Math.min(dist, trace.totalLen));
                 for (let i = 0; i < trace.segLengths.length; i++) {
-                    const L = trace.segLengths[i];
-                    if (d <= L || i === trace.segLengths.length - 1) {
-                        const t = L === 0 ? 0 : d / L;
-                        const a = trace.points[i], b = trace.points[i + 1];
-                        return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+                    const segLen = trace.segLengths[i];
+                    if (d <= segLen || i === trace.segLengths.length - 1) {
+                        const t = segLen === 0 ? 0 : d / segLen;
+                        const p1 = trace.points[i];
+                        const p2 = trace.points[i + 1];
+                        return {
+                            x: p1.x + (p2.x - p1.x) * t,
+                            y: p1.y + (p2.y - p1.y) * t
+                        };
                     }
-                    d -= L;
+                    d -= segLen;
                 }
                 return trace.points[0];
             }
 
-            glow(x, y, radius, rgb, alpha) {
-                const ctx = this.ctx;
-                const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
-                g.addColorStop(0, this.rgba(rgb, alpha));
-                g.addColorStop(1, this.rgba(rgb, 0));
-                ctx.fillStyle = g;
-                ctx.beginPath();
-                ctx.arc(x, y, radius, 0, Math.PI * 2);
-                ctx.fill();
-            }
-
-            drawWaves() {
+            drawACWaves() {
                 const ctx = this.ctx;
                 for (const w of this.waves) {
-                    w.offset += this.reducedMotion ? 0 : w.speed;
-                    const grad = ctx.createLinearGradient(0, 0, this.width, 0);
-                    grad.addColorStop(0, this.rgba(w.rgb, 0));
-                    grad.addColorStop(0.2, this.rgba(w.rgb, this.pal.wave));
-                    grad.addColorStop(0.8, this.rgba(w.rgb, this.pal.wave));
-                    grad.addColorStop(1, this.rgba(w.rgb, 0));
+                    w.phase += w.speed;
+                    const baseY = this.height * w.yRatio;
 
                     ctx.beginPath();
-                    for (let x = 0; x <= this.width; x += 6) {
-                        const y = w.baseY + Math.sin(x * w.frequency + w.offset) * w.amplitude;
-                        x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+                    for (let x = 0; x <= this.width; x += 8) {
+                        const y = baseY + Math.sin(x * w.frequency + w.phase) * w.amplitude;
+                        if (x === 0) ctx.moveTo(x, y);
+                        else ctx.lineTo(x, y);
+                    }
+
+                    if (this.theme === 'dark') {
+                        ctx.strokeStyle = w.isGold
+                            ? 'rgba(212, 175, 55, 0.14)'
+                            : 'rgba(125, 211, 252, 0.10)';
+                    } else {
+                        ctx.strokeStyle = w.isGold
+                            ? 'rgba(197, 155, 39, 0.10)'
+                            : 'rgba(11, 37, 69, 0.06)';
+                    }
+                    ctx.lineWidth = 1.2;
+                    ctx.stroke();
+                }
+            }
+
+            drawPCBTracesAndPulses() {
+                const ctx = this.ctx;
+
+                // Draw static PCB tracks & solder pads
+                for (const trace of this.traces) {
+                    ctx.beginPath();
+                    ctx.moveTo(trace.points[0].x, trace.points[0].y);
+                    for (let i = 1; i < trace.points.length; i++) {
+                        ctx.lineTo(trace.points[i].x, trace.points[i].y);
+                    }
+
+                    if (this.theme === 'dark') {
+                        ctx.strokeStyle = trace.isGold
+                            ? 'rgba(212, 175, 55, 0.16)'
+                            : 'rgba(148, 197, 255, 0.12)';
+                    } else {
+                        ctx.strokeStyle = trace.isGold
+                            ? 'rgba(197, 155, 39, 0.14)'
+                            : 'rgba(11, 37, 69, 0.08)';
+                    }
+                    ctx.lineWidth = 1.25;
+                    ctx.stroke();
+
+                    // Draw PCB via/solder rings at start and end points
+                    const endpoints = [trace.points[0], trace.points[trace.points.length - 1]];
+                    for (const pt of endpoints) {
+                        ctx.beginPath();
+                        ctx.arc(pt.x, pt.y, 3.2, 0, Math.PI * 2);
+                        ctx.stroke();
+                    }
+                }
+
+                // Update and draw flowing electric current pulses
+                for (const pulse of this.pulses) {
+                    const trace = this.traces[pulse.traceIndex];
+                    if (!trace) continue;
+
+                    pulse.progress += pulse.speed;
+                    if (pulse.progress > trace.totalLen + pulse.tailLength) {
+                        pulse.progress = 0;
+                    }
+
+                    const headPos = this.getPointAtDistance(trace, pulse.progress);
+                    const tailPos = this.getPointAtDistance(trace, pulse.progress - pulse.tailLength);
+
+                    // Glowing electric stream trail
+                    const grad = ctx.createLinearGradient(tailPos.x, tailPos.y, headPos.x, headPos.y);
+                    if (this.theme === 'dark') {
+                        if (pulse.isGold) {
+                            grad.addColorStop(0, 'rgba(212, 175, 55, 0)');
+                            grad.addColorStop(1, 'rgba(255, 223, 107, 0.85)');
+                        } else {
+                            grad.addColorStop(0, 'rgba(56, 189, 248, 0)');
+                            grad.addColorStop(1, 'rgba(125, 211, 252, 0.75)');
+                        }
+                    } else {
+                        if (pulse.isGold) {
+                            grad.addColorStop(0, 'rgba(197, 155, 39, 0)');
+                            grad.addColorStop(1, 'rgba(197, 155, 39, 0.55)');
+                        } else {
+                            grad.addColorStop(0, 'rgba(11, 37, 69, 0)');
+                            grad.addColorStop(1, 'rgba(29, 70, 126, 0.42)');
+                        }
+                    }
+
+                    // Draw multi-segment glowing trail accurately along trace corners
+                    ctx.beginPath();
+                    const steps = 6;
+                    for (let s = 0; s <= steps; s++) {
+                        const d = pulse.progress - pulse.tailLength * (1 - s / steps);
+                        const pt = this.getPointAtDistance(trace, d);
+                        if (s === 0) ctx.moveTo(pt.x, pt.y);
+                        else ctx.lineTo(pt.x, pt.y);
                     }
                     ctx.strokeStyle = grad;
-                    ctx.lineWidth = 1.6;
-                    ctx.stroke();
-                }
-                // Faint zero-axis reference line
-                if (this.waves.length) {
-                    const y = this.waves[0].baseY;
-                    ctx.setLineDash([4, 8]);
-                    ctx.beginPath();
-                    ctx.moveTo(0, y);
-                    ctx.lineTo(this.width, y);
-                    ctx.strokeStyle = this.rgba(this.pal.blue, this.pal.wave * 0.4);
-                    ctx.lineWidth = 1;
-                    ctx.stroke();
-                    ctx.setLineDash([]);
-                }
-            }
-
-            drawTraces() {
-                const ctx = this.ctx;
-                ctx.lineCap = 'round';
-                ctx.lineJoin = 'round';
-
-                for (const tr of this.traces) {
-                    tr.energy *= 0.94; // glow fades after a pulse lands
-                    const rgb = tr.isGold ? this.pal.gold : this.pal.blue;
-                    const base = tr.isGold ? this.pal.trace : this.pal.traceAlt;
-                    const a = Math.min(base + tr.energy * 0.35, 0.9);
-
-                    ctx.beginPath();
-                    ctx.moveTo(tr.points[0].x, tr.points[0].y);
-                    for (let i = 1; i < tr.points.length; i++) ctx.lineTo(tr.points[i].x, tr.points[i].y);
-
-                    // soft halo + crisp copper line
-                    ctx.strokeStyle = this.rgba(rgb, a * 0.35);
-                    ctx.lineWidth = 5;
-                    ctx.stroke();
-                    ctx.strokeStyle = this.rgba(rgb, a);
-                    ctx.lineWidth = 1.4;
+                    ctx.lineWidth = 2.2;
                     ctx.stroke();
 
-                    // bend joints
-                    ctx.fillStyle = this.rgba(rgb, a);
-                    for (let i = 1; i < tr.points.length - 1; i++) {
+                    // Bright electron spark head
+                    if (pulse.progress <= trace.totalLen) {
                         ctx.beginPath();
-                        ctx.arc(tr.points[i].x, tr.points[i].y, 1.8, 0, Math.PI * 2);
-                        ctx.fill();
-                    }
-
-                    // solder pads at both ends
-                    for (const pt of [tr.points[0], tr.points[tr.points.length - 1]]) {
-                        ctx.beginPath();
-                        ctx.arc(pt.x, pt.y, 4.5, 0, Math.PI * 2);
-                        ctx.strokeStyle = this.rgba(rgb, a);
-                        ctx.lineWidth = 1.4;
-                        ctx.stroke();
-                        ctx.beginPath();
-                        ctx.arc(pt.x, pt.y, 1.8, 0, Math.PI * 2);
+                        ctx.arc(headPos.x, headPos.y, 2.6, 0, Math.PI * 2);
+                        ctx.fillStyle = this.theme === 'dark'
+                            ? (pulse.isGold ? '#fde047' : '#7dd3fc')
+                            : (pulse.isGold ? '#c59b27' : '#0b2545');
                         ctx.fill();
                     }
                 }
             }
 
-            drawPulses() {
+            drawElectricalNodes(time) {
                 const ctx = this.ctx;
-                for (const p of this.pulses) {
-                    const tr = this.traces[p.traceIndex];
-                    if (!tr) continue;
 
-                    if (!this.reducedMotion) p.progress += p.speed;
-                    if (p.progress > tr.totalLen + p.tail) {
-                        p.progress = 0;
-                    }
-                    // pulse lands on the end pad: spark + energize the trace
-                    if (p.progress >= tr.totalLen && !p.landed) {
-                        p.landed = true;
-                        tr.energy = 1;
-                        const end = tr.points[tr.points.length - 1];
-                        this.sparks.push({ x: end.x, y: end.y, life: 1, isGold: p.isGold });
-                    }
-                    if (p.progress < tr.totalLen) p.landed = false;
-
-                    const hot = p.isGold ? this.pal.goldHot : this.pal.blueHot;
-                    const steps = 10;
-                    for (let s = 0; s < steps; s++) {
-                        const d1 = p.progress - p.tail * (1 - s / steps);
-                        const d2 = p.progress - p.tail * (1 - (s + 1) / steps);
-                        if (d2 < 0 || d1 > tr.totalLen) continue;
-                        const a = this.pointAt(tr, d1), b = this.pointAt(tr, d2);
-                        const f = (s + 1) / steps;
-                        ctx.beginPath();
-                        ctx.moveTo(a.x, a.y);
-                        ctx.lineTo(b.x, b.y);
-                        ctx.strokeStyle = this.rgba(hot, f * (this.isDark ? 0.95 : 0.7));
-                        ctx.lineWidth = 1 + f * 2;
-                        ctx.stroke();
-                    }
-
-                    if (p.progress <= tr.totalLen) {
-                        const h = this.pointAt(tr, p.progress);
-                        this.glow(h.x, h.y, this.isDark ? 14 : 10, hot, this.isDark ? 0.55 : 0.35);
-                        ctx.beginPath();
-                        ctx.arc(h.x, h.y, 2.4, 0, Math.PI * 2);
-                        ctx.fillStyle = this.isDark ? '#fffbe6' : this.rgba(hot, 0.95);
-                        ctx.fill();
-                    }
-                }
-            }
-
-            drawSparks() {
-                const ctx = this.ctx;
-                for (let i = this.sparks.length - 1; i >= 0; i--) {
-                    const s = this.sparks[i];
-                    s.life -= 0.035;
-                    if (s.life <= 0) { this.sparks.splice(i, 1); continue; }
-                    const rgb = s.isGold ? this.pal.goldHot : this.pal.blueHot;
-                    const r = 4 + (1 - s.life) * 18;
-                    ctx.beginPath();
-                    ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
-                    ctx.strokeStyle = this.rgba(rgb, s.life * (this.isDark ? 0.7 : 0.45));
-                    ctx.lineWidth = 1.5;
-                    ctx.stroke();
-                    // short radial sparks
-                    for (let k = 0; k < 6; k++) {
-                        const ang = (k * Math.PI) / 3 + s.x;
-                        ctx.beginPath();
-                        ctx.moveTo(s.x + Math.cos(ang) * r * 0.5, s.y + Math.sin(ang) * r * 0.5);
-                        ctx.lineTo(s.x + Math.cos(ang) * r * 0.9, s.y + Math.sin(ang) * r * 0.9);
-                        ctx.stroke();
-                    }
-                }
-            }
-
-            drawSymbol(n, r) {
-                const ctx = this.ctx;
-                ctx.beginPath();
-                switch (n.symbol) {
-                    case 'bolt':
-                        ctx.moveTo(r * 0.18, -r * 0.8);
-                        ctx.lineTo(-r * 0.4, r * 0.1);
-                        ctx.lineTo(-r * 0.02, r * 0.1);
-                        ctx.lineTo(-r * 0.18, r * 0.8);
-                        ctx.lineTo(r * 0.4, -r * 0.1);
-                        ctx.lineTo(r * 0.02, -r * 0.1);
-                        ctx.closePath();
-                        ctx.fill();
-                        ctx.stroke();
-                        break;
-                    case 'acSource':
-                        ctx.arc(0, 0, r * 0.75, 0, Math.PI * 2);
-                        ctx.fill();
-                        ctx.stroke();
-                        ctx.beginPath();
-                        ctx.moveTo(-r * 0.45, 0);
-                        ctx.bezierCurveTo(-r * 0.25, -r * 0.55, -r * 0.05, -r * 0.55, 0, 0);
-                        ctx.bezierCurveTo(r * 0.05, r * 0.55, r * 0.25, r * 0.55, r * 0.45, 0);
-                        ctx.stroke();
-                        break;
-                    case 'lamp':
-                        ctx.arc(0, 0, r * 0.6, 0, Math.PI * 2);
-                        ctx.fill();
-                        ctx.stroke();
-                        ctx.beginPath();
-                        ctx.moveTo(-r * 0.42, -r * 0.42); ctx.lineTo(r * 0.42, r * 0.42);
-                        ctx.moveTo(r * 0.42, -r * 0.42); ctx.lineTo(-r * 0.42, r * 0.42);
-                        ctx.moveTo(-r, 0); ctx.lineTo(-r * 0.6, 0);
-                        ctx.moveTo(r * 0.6, 0); ctx.lineTo(r, 0);
-                        ctx.stroke();
-                        break;
-                    case 'resistor':
-                        ctx.moveTo(-r, 0);
-                        ctx.lineTo(-r * 0.6, 0);
-                        for (let k = 0; k < 6; k++) {
-                            ctx.lineTo(-r * 0.6 + (k + 0.5) * (r * 1.2 / 6), (k % 2 ? 1 : -1) * r * 0.35);
-                        }
-                        ctx.lineTo(r * 0.6, 0);
-                        ctx.lineTo(r, 0);
-                        ctx.stroke();
-                        break;
-                    case 'capacitor':
-                        ctx.moveTo(-r, 0); ctx.lineTo(-r * 0.15, 0);
-                        ctx.moveTo(-r * 0.15, -r * 0.55); ctx.lineTo(-r * 0.15, r * 0.55);
-                        ctx.moveTo(r * 0.15, -r * 0.55); ctx.lineTo(r * 0.15, r * 0.55);
-                        ctx.moveTo(r * 0.15, 0); ctx.lineTo(r, 0);
-                        ctx.lineWidth = 1.8;
-                        ctx.stroke();
-                        break;
-                    case 'ground':
-                        ctx.moveTo(0, -r * 0.7); ctx.lineTo(0, 0);
-                        ctx.moveTo(-r * 0.6, 0); ctx.lineTo(r * 0.6, 0);
-                        ctx.moveTo(-r * 0.38, r * 0.25); ctx.lineTo(r * 0.38, r * 0.25);
-                        ctx.moveTo(-r * 0.16, r * 0.5); ctx.lineTo(r * 0.16, r * 0.5);
-                        ctx.stroke();
-                        break;
-                    case 'transformer':
-                        for (const side of [-1, 1]) {
-                            ctx.moveTo(side * r * 0.35, -r * 0.6);
-                            for (let k = 0; k < 3; k++) {
-                                const cy = -r * 0.4 + k * r * 0.4;
-                                ctx.arc(side * r * 0.35, cy, r * 0.2, -Math.PI / 2, Math.PI / 2, side < 0);
-                            }
-                        }
-                        ctx.moveTo(-r * 0.06, -r * 0.65); ctx.lineTo(-r * 0.06, r * 0.65);
-                        ctx.moveTo(r * 0.06, -r * 0.65); ctx.lineTo(r * 0.06, r * 0.65);
-                        ctx.stroke();
-                        break;
-                    case 'terminal':
-                    default:
-                        ctx.arc(0, 0, r * 0.55, 0, Math.PI * 2);
-                        ctx.stroke();
-                        ctx.beginPath();
-                        ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2);
-                        ctx.fill();
-                        ctx.stroke();
-                        break;
-                }
-            }
-
-            drawNodes(time) {
-                const ctx = this.ctx;
-                const linkDist = this.width < 640 ? 120 : 170;
-
-                // move
                 for (const n of this.nodes) {
-                    if (!this.reducedMotion) {
-                        n.x += n.vx;
-                        n.y += n.vy;
-                        n.angle += n.spin;
-                    }
-                    if (this.mouse.x !== null) {
-                        const dx = n.x - this.mouse.x, dy = n.y - this.mouse.y;
-                        const d = Math.hypot(dx, dy);
-                        if (d > 0 && d < 120) {
-                            const f = (120 - d) / 120;
-                            n.x += (dx / d) * f * 0.7;
-                            n.y += (dy / d) * f * 0.7;
+                    n.x += n.vx;
+                    n.y += n.vy;
+
+                    // Gentle cursor field interaction
+                    if (this.mouse.x !== null && this.mouse.y !== null) {
+                        const dx = n.x - this.mouse.x;
+                        const dy = n.y - this.mouse.y;
+                        const dist = Math.hypot(dx, dy);
+                        if (dist > 0 && dist < 110) {
+                            const force = (110 - dist) / 110;
+                            n.x += (dx / dist) * force * 0.6;
+                            n.y += (dy / dist) * force * 0.6;
                         }
                     }
-                    const pad = 40;
+
+                    const pad = 35;
                     if (n.x < -pad) n.x = this.width + pad;
                     if (n.x > this.width + pad) n.x = -pad;
                     if (n.y < -pad) n.y = this.height + pad;
                     if (n.y > this.height + pad) n.y = -pad;
-                }
 
-                // wires between nearby components (dashed like schematic links)
-                ctx.setLineDash([3, 5]);
-                ctx.lineWidth = 1;
-                for (let i = 0; i < this.nodes.length; i++) {
-                    for (let j = i + 1; j < this.nodes.length; j++) {
-                        const a = this.nodes[i], b = this.nodes[j];
-                        const d = Math.hypot(a.x - b.x, a.y - b.y);
-                        if (d < linkDist) {
+                    const pulse = 0.85 + Math.sin(time * 0.0025 + n.phase) * 0.15;
+                    const r = n.size * pulse;
+
+                    ctx.save();
+                    ctx.translate(n.x, n.y);
+
+                    if (this.theme === 'dark') {
+                        ctx.strokeStyle = n.isGold
+                            ? 'rgba(212, 175, 55, 0.35)'
+                            : 'rgba(148, 197, 255, 0.25)';
+                        ctx.fillStyle = n.isGold
+                            ? 'rgba(212, 175, 55, 0.14)'
+                            : 'rgba(148, 197, 255, 0.08)';
+                    } else {
+                        ctx.strokeStyle = n.isGold
+                            ? 'rgba(197, 155, 39, 0.25)'
+                            : 'rgba(11, 37, 69, 0.15)';
+                        ctx.fillStyle = n.isGold
+                            ? 'rgba(197, 155, 39, 0.08)'
+                            : 'rgba(11, 37, 69, 0.05)';
+                    }
+                    ctx.lineWidth = 1.25;
+
+                    switch (n.symbol) {
+                        case 'bolt':
+                            // Stylized Electrical Lightning Bolt Symbol
                             ctx.beginPath();
-                            ctx.moveTo(a.x, a.y);
-                            ctx.lineTo(b.x, b.y);
-                            ctx.strokeStyle = this.rgba(this.pal.gold, (1 - d / linkDist) * this.pal.link);
+                            ctx.moveTo(r * 0.15, -r * 0.75);
+                            ctx.lineTo(-r * 0.38, r * 0.08);
+                            ctx.lineTo(0, r * 0.08);
+                            ctx.lineTo(-r * 0.15, r * 0.75);
+                            ctx.lineTo(r * 0.38, -r * 0.08);
+                            ctx.lineTo(0, -r * 0.08);
+                            ctx.closePath();
+                            ctx.fill();
+                            ctx.stroke();
+                            break;
+
+                        case 'acWave':
+                            // AC Voltage Source Circle with Sine Wave inside
+                            ctx.beginPath();
+                            ctx.arc(0, 0, r * 0.75, 0, Math.PI * 2);
+                            ctx.stroke();
+                            ctx.beginPath();
+                            ctx.moveTo(-r * 0.42, 0);
+                            ctx.quadraticCurveTo(-r * 0.21, -r * 0.42, 0, 0);
+                            ctx.quadraticCurveTo(r * 0.21, r * 0.42, r * 0.42, 0);
+                            ctx.stroke();
+                            break;
+
+                        case 'capacitor':
+                            // Electrical Capacitor Symbol (Two parallel plates + leads)
+                            ctx.beginPath();
+                            ctx.moveTo(-r * 0.7, 0);
+                            ctx.lineTo(-r * 0.18, 0);
+                            ctx.moveTo(-r * 0.18, -r * 0.5);
+                            ctx.lineTo(-r * 0.18, r * 0.5);
+                            ctx.moveTo(r * 0.18, -r * 0.5);
+                            ctx.lineTo(r * 0.18, r * 0.5);
+                            ctx.moveTo(r * 0.18, 0);
+                            ctx.lineTo(r * 0.7, 0);
+                            ctx.stroke();
+                            break;
+
+                        case 'ground':
+                            // Electrical Ground / Earth Symbol
+                            ctx.beginPath();
+                            ctx.moveTo(0, -r * 0.55);
+                            ctx.lineTo(0, 0);
+                            ctx.moveTo(-r * 0.55, 0);
+                            ctx.lineTo(r * 0.55, 0);
+                            ctx.moveTo(-r * 0.35, r * 0.25);
+                            ctx.lineTo(r * 0.35, r * 0.25);
+                            ctx.moveTo(-r * 0.16, r * 0.5);
+                            ctx.lineTo(r * 0.16, r * 0.5);
+                            ctx.stroke();
+                            break;
+
+                        case 'terminal':
+                        default:
+                            // High-Voltage Power Node / IC Pin Terminal
+                            ctx.beginPath();
+                            ctx.arc(0, 0, r * 0.55, 0, Math.PI * 2);
+                            ctx.stroke();
+                            ctx.beginPath();
+                            ctx.arc(0, 0, r * 0.2, 0, Math.PI * 2);
+                            ctx.fill();
+                            break;
+                    }
+
+                    ctx.restore();
+
+                    // Interactive Electric Field / Arc connection near cursor
+                    if (this.mouse.x !== null && this.mouse.y !== null) {
+                        const mdx = n.x - this.mouse.x;
+                        const mdy = n.y - this.mouse.y;
+                        const mDist = Math.hypot(mdx, mdy);
+
+                        if (mDist < this.mouse.radius) {
+                            const alpha = (1 - mDist / this.mouse.radius) * (this.theme === 'dark' ? 0.5 : 0.3);
+                            ctx.beginPath();
+                            ctx.moveTo(n.x, n.y);
+                            // Subtle mid-point electric arc kink
+                            const midX = (n.x + this.mouse.x) / 2 + (Math.random() - 0.5) * 6;
+                            const midY = (n.y + this.mouse.y) / 2 + (Math.random() - 0.5) * 6;
+                            ctx.lineTo(midX, midY);
+                            ctx.lineTo(this.mouse.x, this.mouse.y);
+                            ctx.strokeStyle = `rgba(212, 175, 55, ${alpha})`;
+                            ctx.lineWidth = 1.1;
                             ctx.stroke();
                         }
                     }
                 }
-                ctx.setLineDash([]);
-
-                // components
-                for (const n of this.nodes) {
-                    const breathe = 0.92 + Math.sin(time * 0.002 + n.phase) * 0.08;
-                    const r = n.size * breathe;
-                    const rgb = n.isGold ? this.pal.gold : this.pal.blue;
-
-                    this.glow(n.x, n.y, r * 1.8, rgb, this.isDark ? 0.16 : 0.08);
-
-                    ctx.save();
-                    ctx.translate(n.x, n.y);
-                    ctx.rotate(n.angle);
-                    ctx.strokeStyle = this.rgba(rgb, this.pal.node * breathe);
-                    ctx.fillStyle = this.rgba(rgb, this.pal.fill);
-                    ctx.lineWidth = 1.5;
-                    ctx.lineCap = 'round';
-                    ctx.lineJoin = 'round';
-                    this.drawSymbol(n, r);
-                    ctx.restore();
-                }
             }
 
-            drawCursorField() {
-                if (this.mouse.x === null) return;
-                const ctx = this.ctx;
-                const mx = this.mouse.x, my = this.mouse.y;
-                this.glow(mx, my, 60, this.pal.gold, this.isDark ? 0.14 : 0.08);
-
-                for (const n of this.nodes) {
-                    const d = Math.hypot(n.x - mx, n.y - my);
-                    if (d >= this.mouse.radius) continue;
-                    const alpha = (1 - d / this.mouse.radius) * (this.isDark ? 0.75 : 0.45);
-                    // jagged electric arc
-                    ctx.beginPath();
-                    ctx.moveTo(n.x, n.y);
-                    const segs = 4;
-                    for (let s = 1; s < segs; s++) {
-                        const t = s / segs;
-                        const jitter = (Math.random() - 0.5) * 10;
-                        const px = n.x + (mx - n.x) * t + (-(my - n.y) / d) * jitter;
-                        const py = n.y + (my - n.y) * t + ((mx - n.x) / d) * jitter;
-                        ctx.lineTo(px, py);
-                    }
-                    ctx.lineTo(mx, my);
-                    ctx.strokeStyle = this.rgba(this.pal.goldHot, alpha);
-                    ctx.lineWidth = 1.3;
-                    ctx.stroke();
-                }
-
-                ctx.beginPath();
-                ctx.arc(mx, my, 3, 0, Math.PI * 2);
-                ctx.fillStyle = this.rgba(this.pal.goldHot, this.isDark ? 0.9 : 0.6);
-                ctx.fill();
-            }
-
-            renderFrame(time) {
+            animate(time = 0) {
                 this.ctx.clearRect(0, 0, this.width, this.height);
-                this.drawWaves();
-                this.drawTraces();
-                this.drawNodes(time);
-                this.drawPulses();
-                this.drawSparks();
-                this.drawCursorField();
+                this.drawACWaves();
+                this.drawPCBTracesAndPulses();
+                this.drawElectricalNodes(time);
+                requestAnimationFrame((t) => this.animate(t));
             }
         }
 
