@@ -146,8 +146,9 @@
             <div class="flex items-center justify-between h-16 sm:h-20">
                 <!-- Brand / Logo -->
                 <a href="#home" class="flex items-center gap-3 group">
-                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sibtayn-900 to-sibtayn-800 border border-gold-400/60 flex items-center justify-center text-gold-400 font-heading font-extrabold text-lg shadow-md group-hover:scale-105 transition-transform">
-                        <span data-i18n="brandInitials">ث ع</span>
+                    <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-gradient-to-br from-sibtayn-900 to-sibtayn-800 border-2 border-gold-400/80 flex items-center justify-center text-gold-400 font-heading font-extrabold text-lg shadow-md overflow-hidden group-hover:scale-105 transition-transform">
+                        <img src="./t.webp" alt="ثائر عذار هاشم" class="w-full h-full object-cover object-top" onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');">
+                        <span data-i18n="brandInitials" class="hidden">ث ع</span>
                     </div>
                     <div>
                         <span data-i18n="brandName" class="font-heading font-bold text-white text-base sm:text-lg tracking-tight block leading-none">ثائر عذار هاشم</span>
@@ -303,7 +304,7 @@
                         <div class="bg-white/95 backdrop-blur-md text-slate-800 border-2 border-gold-500/70 rounded-3xl p-6 sm:p-8 shadow-2xl relative">
                             <!-- Top Gold Accent Bar -->
                             <div class="absolute top-0 left-1/2 -translate-x-1/2 w-28 h-1.5 bg-gradient-to-r from-gold-500 to-gold-400 rounded-b-full"></div>
-                            <!-- Personal Portrait Photo (./t.png) with Executive Frame & Multi-Path Fallback -->
+                            <!-- Personal Portrait Photo (./t.webp) with Executive Frame & Multi-Path Fallback -->
                             <div class="flex flex-col items-center text-center mb-6">
                                 <div class="relative mb-5">
                                     <!-- Outer Pulsing Electrical Aura -->
@@ -313,7 +314,7 @@
                                     <div class="relative w-32 h-32 sm:w-36 sm:h-36 rounded-full bg-gradient-to-b from-sibtayn-800 to-sibtayn-950 border-4 border-gold-500 shadow-xl overflow-hidden flex items-center justify-center">
                                         <img 
                                             id="profile-portrait"
-                                            src="./t.png" 
+                                            src="./t.webp" 
                                             alt="ثائر عذار هاشم - Thaer Odhar Hashim" 
                                             class="w-full h-full object-cover object-top"
                                             onerror="handlePortraitError(this)"
@@ -1224,7 +1225,7 @@
          * Automatically tries multiple path/case variants (./t.png, t.png, ./T.png, ./t.jpg, ./t.jpeg)
          * before displaying the clean fallback icon so GitHub Pages case-sensitivity or relative paths never break it.
          */
-        const portraitCandidates = ['./t.png', 't.png', './T.png', './t.jpg', './t.jpeg', './t.webp'];
+        const portraitCandidates = ['./t.webp', 't.webp', './T.webp', './t.png', './t.jpg'];
         let portraitAttemptIndex = 0;
 
         function handlePortraitError(imgEl) {
